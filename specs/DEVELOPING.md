@@ -33,17 +33,37 @@ AI 모델이 추출한 33개의 **랜드마크(Landmarks)** 좌표를 기반으�
 
 #### **A. 각도 계산 (Angle Calculation)**
 
-특정 운동의 정확도를 판별하기 위해 세 관절 사이의 내각을 계산합니다. 세 점 , , $C(x_3, y_3)$가 이루는 각도 는 벡터를 활용합니다.
+특정 운동의 정확도를 판별하기 위해 세 관절 사이의 내각을 계산합니다. 세 점 A(x1, y1), B(x2, y2), C(x3, y3)가 이루는 각도 theta는 B를 기준으로 계산합니다.
 
-1. 두 벡터 생성: , 
+1. 두 벡터 생성: u = A - B, v = C - B
 2. 공식 적용:
 
+```
+theta = arccos( dot(u, v) / (|u| * |v|) )
+deg = theta * 180 / PI
+```
 
-
+랜드마크 좌표는 MediaPipe Pose의 normalized 좌표(x, y in [0, 1])를 사용하고, 좌우는 각각 계산한 뒤 평균값 또는 더 나쁜 쪽을 채택합니다.
 #### **B. 운동별 알고리즘 (Algorithm per Exercise)**
 
-* **스쿼트(Squat):** 힙-무릎-발목 각도가  사이에 도달하면 'Full Depth'로 카운트. 어깨-골반 라인의 수직도를 체크하여 상체 숙임 방지.
-* **플랭크(Plank):** 어깨-골반-무릎-발목이 이루는 각도들이 에 가까운 일직선을 유지하는지 실시간 모니터링.
+* **스쿼트(Squat):**
+  - Full Depth: Hip-Knee-Ankle angle이 90 ~ 110 deg에 도달하면 1회 카운트
+  - 무릎 과전진: Knee x - Foot Index x > 0.05 (normalized) 이면 경고
+  - 상체 기울기: Shoulder-Hip 벡터와 수직축의 각도 0 ~ 20 deg 유지
+* **푸시업(Push-up):**
+  - 어깨-골반-발목 정렬: Shoulder-Hip-Ankle angle 170 ~ 180 deg 유지
+  - 허리 처짐: Hip y - Shoulder y > 0.05 이면 경고
+  - 힙 과상승: Shoulder y - Hip y > 0.05 이면 경고
+* **런지(Lunge):**
+  - 앞/뒷무릎 각도: Hip-Knee-Ankle angle 85 ~ 100 deg
+  - 앞무릎 과전진: Front Knee x - Front Foot Index x > 0.05 이면 경고
+  - 상체 기울기: Shoulder-Hip 벡터와 수직축의 각도 0 ~ 20 deg 유지
+* **플랭크(Plank):**
+  - Shoulder-Hip-Ankle angle 170 ~ 180 deg 유지
+  - Hip-Knee-Ankle angle 170 ~ 180 deg 유지
+  - 허리 처짐: Hip y - Shoulder y > 0.05 이면 경고
+
+각 임계치는 MVP 기준이며, 사용자 체형에 따라 개인화 범위로 확장합니다.
 
 ---
 
@@ -63,6 +83,7 @@ AI 모델이 추출한 33개의 **랜드마크(Landmarks)** 좌표를 기반으�
 
 * **Web Workers:** AI 추론 로직을 메인 스레드가 아닌 웹 워커에서 실행하여 UI 버벅임(Jank) 방지.
 * **WASM 활용:** MediaPipe의 WebAssembly 솔루션을 사용하여 CPU 연산 효율 극대화.
+* **목표 지표:** 추론 latency <= 60ms, 렌더링 FPS >= 20 (노트북), >= 15 (모바일).
 * **Throttle/Debounce:** 피드백 메시지가 너무 자주 노출되지 않도록 상태 업데이트 주기 조절 (예: 0.5초당 1회).
 
 ---
@@ -71,9 +92,11 @@ AI 모델이 추출한 33개의 **랜드마크(Landmarks)** 좌표를 기반으�
 
 | Table | Column | Type | Description |
 | --- | --- | --- | --- |
-| **users** | id, email, goal_weight | UUID, Text, Int | 사용자 기본 정보 |
-| **workouts** | id, user_id, type, count | UUID, UUID, Enum, Int | 운동 종류 및 수행 횟수 |
-| **analysis_logs** | id, workout_id, accuracy | UUID, UUID, Float | 세션별 평균 정확도 점수 |
+| **users** | id, email, goal_weight, created_at | UUID, Text, Int, Timestamp | 사용자 기본 정보 |
+| **workouts** | id, user_id, type, count, started_at, ended_at | UUID, UUID, Enum, Int, Timestamp, Timestamp | 운동 종류 및 수행 기록 |
+| **analysis_logs** | id, workout_id, accuracy, model_version, created_at | UUID, UUID, Float, Text, Timestamp | 세션별 평균 정확도 및 모델 버전 |
+
+인덱스: workouts.user_id, analysis_logs.workout_id, workouts(user_id, started_at)
 
 ---
 
